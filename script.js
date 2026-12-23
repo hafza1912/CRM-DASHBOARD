@@ -1,25 +1,11 @@
 // ==========================================
-// 1. FIREBASE SETUP (Auth + Firestore)
+// 1. FIREBASE IMPORTS
 // ==========================================
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
-import { initializeFirestore, collection, onSnapshot, addDoc, doc, deleteDoc, setDoc, updateDoc, query, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { collection, onSnapshot, addDoc, doc, deleteDoc, setDoc, updateDoc, query, where } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+import { auth, db } from "./firebaseConfig.js";
 
-const firebaseConfig = {
-  apiKey: "AIzaSyD2JWvj1tDWB-mWUgXSHC4TY3KcTZ3LSzM",
-  authDomain: "crm-dashboard-775e6.firebaseapp.com",
-  projectId: "crm-dashboard-775e6",
-  storageBucket: "crm-dashboard-775e6.firebasestorage.app",
-  messagingSenderId: "168710500229",
-  appId: "1:168710500229:web:bc07f6d3e63e08e6475eec"
-};
-
-const app = initializeApp(firebaseConfig);
-const auth = getAuth(app);
-const db = initializeFirestore(app, {
-  experimentalForceLongPolling: true,
-  useFetchStreams: false
-});
+const BLOCK_DURATION_MINUTES = 15; // Change to 1 or 2 for quick demo testing
 
 let clients = [];
 let permissionLogs = [];
@@ -32,6 +18,8 @@ let canEditClients = false;
 let allowedEditField = null;
 let editExpiresAt = null;
 let expiryTimer = null;
+let accountBlockedUntil = null;
+let blockTimer = null;
 
 let unsubscribeClients = null;
 let unsubscribeUserDoc = null;
@@ -50,24 +38,24 @@ const signupErrorMsg = document.getElementById('signup-error-msg');
 const appView = document.getElementById('app-view');
 const dashboardView = document.getElementById('dashboard-view');
 const permissionsView = document.getElementById('permissions-view');
+const securityView = document.getElementById('security-view');
 const profileView = document.getElementById('profile-view');
 
 const navDashboard = document.getElementById('nav-dashboard');
 const navPermissions = document.getElementById('nav-permissions');
-const securityView = document.getElementById('security-view');
 const navSecurity = document.getElementById('nav-security');
-const alertCountBadge = document.getElementById('alert-count-badge');
-const securityTableBody = document.getElementById('security-table-body');
-const totalAlertsCountEl = document.getElementById('total-alerts-count');
-const downloadAlertsBtn = document.getElementById('download-alerts-btn');
 const navProfile = document.getElementById('nav-profile');
 const reqCountBadge = document.getElementById('req-count-badge');
+const alertCountBadge = document.getElementById('alert-count-badge');
 
 const tableBody = document.getElementById('table-body');
 const permissionsTableBody = document.getElementById('permissions-table-body');
+const securityTableBody = document.getElementById('security-table-body');
 const totalRequestsCountEl = document.getElementById('total-requests-count');
 const pendingRequestsCountEl = document.getElementById('pending-requests-count');
+const totalAlertsCountEl = document.getElementById('total-alerts-count');
 const downloadLogsBtn = document.getElementById('download-logs-btn');
+const downloadAlertsBtn = document.getElementById('download-alerts-btn');
 
 const addForm = document.getElementById('add-form');
 const totalRevenueEl = document.getElementById('total-revenue');
@@ -190,7 +178,9 @@ signupForm.addEventListener('submit', async function(event) {
       city: "",
       canEdit: role === "admin",
       allowedField: role === "admin" ? "all" : null,
-      editExpiresAt: null
+      editExpiresAt: null,
+      isFlagged: false,
+      blockedUntil: null
     });
 
     signupForm.reset();
@@ -232,6 +222,7 @@ onAuthStateChanged(auth, (user) => {
   } else {
     currentUser = null;
     if (expiryTimer) clearInterval(expiryTimer);
+    if (blockTimer) clearInterval(blockTimer);
     if (unsubscribeClients) unsubscribeClients();
     if (unsubscribeUserDoc) unsubscribeUserDoc();
     if (unsubscribePermissions) unsubscribePermissions();
@@ -242,7 +233,7 @@ onAuthStateChanged(auth, (user) => {
 });
 
 // ==========================================
-// 6. REAL-TIME USER PROFILE & TIME-LIMITED ACCESS
+// 6. REAL-TIME USER PROFILE, ACCESS & BLOCK TIMERS
 // ==========================================
 function listenToUserProfile(user) {
   if (unsubscribeUserDoc) unsubscribeUserDoc();
@@ -259,7 +250,9 @@ function listenToUserProfile(user) {
       city: "",
       canEdit: user.email === "admin@company.com",
       allowedField: user.email === "admin@company.com" ? "all" : null,
-      editExpiresAt: null
+      editExpiresAt: null,
+      isFlagged: false,
+      blockedUntil: null
     };
 
     if (userSnap.exists()) {
@@ -270,6 +263,7 @@ function listenToUserProfile(user) {
     currentUserRole = data.role;
 
     if (expiryTimer) clearInterval(expiryTimer);
+    if (blockTimer) clearInterval(blockTimer);
 
     userNameEl.innerText = data.fullName;
     userRoleEl.innerText = data.designation || (data.role === "admin" ? "Admin" : "Employee");
@@ -279,6 +273,7 @@ function listenToUserProfile(user) {
       canEditClients = true;
       allowedEditField = "all";
       editExpiresAt = null;
+      accountBlockedUntil = null;
       panelBadgeEl.innerText = "Admin Panel";
       panelBadgeEl.className = "role-badge badge-admin";
       navPermissions.style.display = "block";
@@ -290,12 +285,26 @@ function listenToUserProfile(user) {
     } else {
       navPermissions.style.display = "none";
       navSecurity.style.display = "none";
-      const isAccessValid = data.canEdit === true && data.editExpiresAt && Date.now() < data.editExpiresAt;
 
-      if (isAccessValid) {
+      const isFlaggedAndBlocked = data.isFlagged === true && data.blockedUntil && Date.now() < data.blockedUntil;
+      const isAccessValid = !isFlaggedAndBlocked && data.canEdit === true && data.editExpiresAt && Date.now() < data.editExpiresAt;
+
+      if (isFlaggedAndBlocked) {
+        canEditClients = false;
+        allowedEditField = null;
+        editExpiresAt = null;
+        accountBlockedUntil = data.blockedUntil;
+        openRequestModalBtn.style.display = "inline-block";
+        openRequestModalBtn.disabled = true;
+        openRequestModalBtn.style.opacity = "0.5";
+        openRequestModalBtn.style.cursor = "not-allowed";
+        actionHeaderEl.style.display = "none";
+        startBlockCountdown();
+      } else if (isAccessValid) {
         canEditClients = true;
         allowedEditField = data.allowedField || "status";
         editExpiresAt = data.editExpiresAt;
+        accountBlockedUntil = null;
         openRequestModalBtn.style.display = "none";
         actionHeaderEl.style.display = "table-cell";
         startExpiryCountdown();
@@ -303,16 +312,20 @@ function listenToUserProfile(user) {
         canEditClients = false;
         allowedEditField = null;
         editExpiresAt = null;
+        accountBlockedUntil = null;
         panelBadgeEl.innerText = "Employee Panel";
         panelBadgeEl.className = "role-badge badge-employee";
         openRequestModalBtn.style.display = "inline-block";
+        openRequestModalBtn.disabled = false;
+        openRequestModalBtn.style.opacity = "1";
+        openRequestModalBtn.style.cursor = "pointer";
+        openRequestModalBtn.innerText = "🔑 Request Edit Access";
         actionHeaderEl.style.display = "none";
       }
 
       listenToEmployeeNotifications(user.uid);
     }
 
-    // Fill Profile Page
     document.getElementById('profile-name').value = data.fullName;
     document.getElementById('profile-email').value = data.email;
     document.getElementById('profile-role').value = data.role.toUpperCase();
@@ -337,7 +350,12 @@ function startExpiryCountdown() {
       editExpiresAt = null;
       editModal.style.display = 'none';
       panelBadgeEl.innerText = "Employee Panel";
+      panelBadgeEl.className = "role-badge badge-employee";
       openRequestModalBtn.style.display = "inline-block";
+      openRequestModalBtn.disabled = false;
+      openRequestModalBtn.style.opacity = "1";
+      openRequestModalBtn.style.cursor = "pointer";
+      openRequestModalBtn.innerText = "🔑 Request Edit Access";
       actionHeaderEl.style.display = "none";
       renderTable();
       showToast("⏳ Your temporary edit access has expired.", "error");
@@ -356,6 +374,43 @@ function startExpiryCountdown() {
 
   updateTimerUI();
   expiryTimer = setInterval(updateTimerUI, 1000);
+}
+
+function startBlockCountdown() {
+  const updateBlockUI = async () => {
+    const remainingMs = accountBlockedUntil - Date.now();
+
+    if (remainingMs <= 0) {
+      clearInterval(blockTimer);
+      accountBlockedUntil = null;
+      panelBadgeEl.innerText = "Employee Panel";
+      panelBadgeEl.className = "role-badge badge-employee";
+      openRequestModalBtn.disabled = false;
+      openRequestModalBtn.style.opacity = "1";
+      openRequestModalBtn.style.cursor = "pointer";
+      openRequestModalBtn.innerText = "🔑 Request Edit Access";
+      showToast("✅ Your account restriction has been lifted.", "info");
+
+      if (currentUser) {
+        await setDoc(doc(db, "users", currentUser.uid), {
+          isFlagged: false,
+          blockedUntil: null
+        }, { merge: true });
+      }
+      return;
+    }
+
+    const mins = Math.floor(remainingMs / 60000);
+    const secs = Math.floor((remainingMs % 60000) / 1000);
+    const timeStr = `${mins}m ${secs < 10 ? '0' : ''}${secs}s`;
+
+    panelBadgeEl.innerText = `🚩 Account Flagged (Blocked: ${timeStr})`;
+    panelBadgeEl.className = "role-badge badge-flagged";
+    openRequestModalBtn.innerText = `🚫 Blocked (${timeStr})`;
+  };
+
+  updateBlockUI();
+  blockTimer = setInterval(updateBlockUI, 1000);
 }
 
 profileForm.addEventListener('submit', async function(event) {
@@ -381,6 +436,10 @@ profileForm.addEventListener('submit', async function(event) {
 // 7. PERMISSION REQUESTS, AUDIT LOG & SECURITY ALERTS
 // ==========================================
 openRequestModalBtn.addEventListener('click', () => {
+  if (accountBlockedUntil && Date.now() < accountBlockedUntil) {
+    showToast("🚫 Your account is currently flagged and blocked from requesting edit access.", "error");
+    return;
+  }
   requestModal.style.display = 'flex';
 });
 
@@ -436,7 +495,6 @@ function listenToEmployeeNotifications(uid) {
   });
 }
 
-// Admin listens for Malicious Activity Alerts
 function listenToSecurityAlerts() {
   if (unsubscribeSecurityAlerts) unsubscribeSecurityAlerts();
 
@@ -448,7 +506,7 @@ function listenToSecurityAlerts() {
 
       if (alertData.notifiedAdmin === false) {
         showToast(
-          `🚨 MALICIOUS ACTIVITY: ${alertData.employeeName} tried editing [${alertData.modifiedFields}] on "${alertData.clientCompany}". Access auto-revoked!`,
+          `🚨 MALICIOUS ACTIVITY: ${alertData.employeeName} tried editing [${alertData.modifiedFields}] on "${alertData.clientCompany}". Access auto-revoked & account flagged!`,
           "error",
           9000
         );
@@ -456,10 +514,8 @@ function listenToSecurityAlerts() {
       }
     });
 
-    // Sort newest incidents first
     securityAlerts.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
 
-    // Update Counters
     totalAlertsCountEl.innerText = securityAlerts.length;
     if (securityAlerts.length > 0) {
       alertCountBadge.innerText = securityAlerts.length;
@@ -468,7 +524,6 @@ function listenToSecurityAlerts() {
       alertCountBadge.style.display = "none";
     }
 
-    // Render Security Alerts Table
     securityTableBody.innerHTML = '';
     securityAlerts.forEach(alert => {
       const dateStr = new Date(alert.timestamp).toLocaleString('en-IN');
@@ -486,7 +541,6 @@ function listenToSecurityAlerts() {
   });
 }
 
-// Admin Download Security Alerts (CSV)
 downloadAlertsBtn.addEventListener('click', () => {
   if (securityAlerts.length === 0) {
     showToast("No security alerts to export.", "error");
@@ -525,7 +579,6 @@ function listenToAllPermissions() {
 
     permissionLogs.sort((a, b) => new Date(b.requestedAt) - new Date(a.requestedAt));
 
-    // Update Admin Request Counters
     totalRequestsCountEl.innerText = permissionLogs.length;
     pendingRequestsCountEl.innerText = pendingCount;
     if (pendingCount > 0) {
@@ -570,7 +623,6 @@ function listenToAllPermissions() {
   });
 }
 
-// Admin Download Request Logs (CSV)
 downloadLogsBtn.addEventListener('click', () => {
   if (permissionLogs.length === 0) {
     showToast("No permission logs to export.", "error");
@@ -803,7 +855,7 @@ editForm.addEventListener('submit', async function(event) {
     value: Number(document.getElementById('edit-value').value)
   };
 
-  // MALICIOUS ACTIVITY CHECK & AUTO-REVOKE (For Employees)
+  // MALICIOUS ACTIVITY CHECK, AUTO-REVOKE & ACCOUNT FLAG/BLOCK
   if (currentUserRole !== "admin" && oldClient) {
     const changedFields = [];
     if (oldClient.company !== updatedData.company) changedFields.push("company");
@@ -814,7 +866,8 @@ editForm.addEventListener('submit', async function(event) {
     const unauthorizedFields = changedFields.filter(field => field !== allowedEditField);
 
     if (unauthorizedFields.length > 0) {
-      // 1. Log incident in separate security_alerts collection
+      const blockedUntil = Date.now() + (BLOCK_DURATION_MINUTES * 60 * 1000);
+
       await addDoc(collection(db, "security_alerts"), {
         employeeUid: currentUser.uid,
         employeeName: currentUserData.fullName,
@@ -822,21 +875,22 @@ editForm.addEventListener('submit', async function(event) {
         clientCompany: oldClient.company,
         allowedField: allowedEditField,
         modifiedFields: unauthorizedFields.join(", "),
-        actionTaken: "Edit Blocked & Access Auto-Revoked",
+        actionTaken: `Edit Blocked, Access Revoked & Flagged (${BLOCK_DURATION_MINUTES}m)`,
         timestamp: new Date().toISOString(),
         notifiedAdmin: false
       });
 
-      // 2. Automatically revoke employee's edit access immediately
       await setDoc(doc(db, "users", currentUser.uid), {
         canEdit: false,
         allowedField: null,
-        editExpiresAt: null
+        editExpiresAt: null,
+        isFlagged: true,
+        blockedUntil
       }, { merge: true });
 
       editModal.style.display = 'none';
-      showToast("🚫 Unauthorized edit blocked! Your access has been automatically revoked and reported to Admin.", "error", 7000);
-      return; // Stop here so the unauthorized change is NOT saved
+      showToast(`🚫 Unauthorized edit blocked! Your account has been flagged and blocked for ${BLOCK_DURATION_MINUTES} mins.`, "error", 7000);
+      return;
     }
   }
 
@@ -844,6 +898,7 @@ editForm.addEventListener('submit', async function(event) {
   editModal.style.display = 'none';
   showToast("✏️ Client updated successfully!", "success");
 });
+
 window.deleteClient = async function(idToDelete) {
   if (currentUserRole !== "admin") return;
   await deleteDoc(doc(db, "clients", idToDelete));
