@@ -11,7 +11,7 @@
 <body>
 
   <!-- AUTH SCREEN (LOGIN + SIGN UP) -->
-  <div id="login-view" class="full-screen-center">
+  <div id="login-view" class="full-screen-center" style="display: none;">
     
     <!-- LOGIN FORM -->
     <form id="login-form" class="login-box">
@@ -37,7 +37,7 @@
       <p class="auth-switch">Don't have an account? <a href="#" id="show-signup">Sign Up</a></p>
     </form>
 
-    <!-- SIGN UP FORM (Hidden by default) -->
+    <!-- SIGN UP FORM -->
     <form id="signup-form" class="login-box" style="display: none;">
       <div class="login-header">
         <span class="logo-badge">CRM Pro</span>
@@ -47,7 +47,6 @@
 
       <p id="signup-error-msg" style="display: none;" class="error-banner"></p>
 
-      <!-- Step 1: Role Selection -->
       <div class="input-group">
         <label>Account Type (Role)</label>
         <select id="signup-role" required>
@@ -56,7 +55,6 @@
         </select>
       </div>
 
-      <!-- Step 2: Other Details -->
       <div class="input-group">
         <label>Full Name</label>
         <input type="text" id="signup-name" placeholder="e.g., Priya Sharma" required>
@@ -105,7 +103,6 @@
           <h2 class="logo">CRM Pro</h2>
         </div>
 
-        <!-- Sidebar Navigation -->
         <nav class="sidebar-nav">
           <button id="nav-dashboard" class="nav-item active">📊 Dashboard</button>
           <button id="nav-permissions" class="nav-item" style="display: none;">
@@ -117,6 +114,7 @@
           <button id="nav-profile" class="nav-item">👤 My Profile</button>
         </nav>
       </div>
+      
       <div class="sidebar-footer">
         <div class="user-pill">
           <div id="user-avatar" class="avatar">A</div>
@@ -128,19 +126,21 @@
         <button id="logout-btn" class="btn-logout">Log Out</button>
       </div>
     </div>
+
     <!-- MAIN CONTENT AREA -->
     <div class="main-content">
       <button id="theme-toggle" class="theme-icon-btn" title="Toggle Theme">🌙</button>
+
       <!-- VIEW 1: DASHBOARD -->
       <div id="dashboard-view" class="view-section">
         <div class="header">
           <div style="display: flex; align-items: center; gap: 12px;">
             <h2>Sales Pipeline Dashboard</h2>
+            <span id="panel-badge" class="role-badge">Admin Panel</span>
           </div>
           <p class="subtitle">Real-time overview of your active deals and revenue</p>
         </div>
 
-        <!-- TOP GRID: Revenue KPI + Doughnut Chart -->
         <div class="top-grid">
           <div class="card kpi-card">
             <span class="kpi-label">Total Pipeline Revenue</span>
@@ -156,7 +156,6 @@
           </div>
         </div>
 
-        <!-- ADD CLIENT FORM -->
         <div class="card">
           <h3>Add New Client</h3>
           <form id="add-form" class="inline-form">
@@ -172,7 +171,6 @@
           </form>
         </div>
 
-        <!-- DATA TABLE -->
         <div class="card">
           <div class="table-header-row">
             <h3>Client Directory</h3>
@@ -198,7 +196,7 @@
         </div>
       </div>
 
-      <!-- VIEW 2: USER INFORMATION / PROFILE PAGE -->
+      <!-- VIEW 2: USER PROFILE -->
       <div id="profile-view" class="view-section" style="display: none;">
         <div class="header">
           <h2>My Profile</h2>
@@ -211,42 +209,34 @@
               <label>Full Name</label>
               <input type="text" id="profile-name" required>
             </div>
-
             <div class="input-group">
               <label>Email ID (Read-only)</label>
               <input type="email" id="profile-email" disabled>
             </div>
-
             <div class="input-group">
               <label>Account Role (Read-only)</label>
               <input type="text" id="profile-role" disabled>
             </div>
-
             <div class="input-group">
               <label>Phone Number</label>
               <input type="tel" id="profile-phone" placeholder="e.g., 9876543210">
             </div>
-
             <div class="input-group">
               <label>Designation</label>
               <input type="text" id="profile-designation" placeholder="e.g., Senior Sales Manager">
             </div>
-
             <div class="input-group">
               <label>Date of Birth</label>
               <input type="date" id="profile-dob">
             </div>
-
             <div class="input-group">
               <label>Department</label>
               <input type="text" id="profile-department" placeholder="e.g., Enterprise Sales">
             </div>
-
             <div class="input-group">
               <label>City / Location</label>
               <input type="text" id="profile-city" placeholder="e.g., Coimbatore, TN">
             </div>
-
             <div class="profile-actions">
               <button type="submit" class="btn-primary">Save Changes</button>
               <span id="profile-save-msg" class="save-msg" style="display: none;">✅ Profile saved successfully!</span>
@@ -254,6 +244,7 @@
           </form>
         </div>
       </div>
+
       <!-- VIEW 3: ADMIN PERMISSIONS & AUDIT LOGS -->
       <div id="permissions-view" class="view-section" style="display: none;">
         <div class="header header-flex">
@@ -285,7 +276,8 @@
           </table>
         </div>
       </div>
-      <!-- VIEW 4: ADMIN SECURITY ALERTS (MALICIOUS ACTIVITY LOG) -->
+
+      <!-- VIEW 4: ADMIN SECURITY ALERTS -->
       <div id="security-view" class="view-section" style="display: none;">
         <div class="header header-flex">
           <div>
@@ -296,6 +288,7 @@
           </div>
           <button id="download-alerts-btn" class="btn-secondary">📥 Download Security Log</button>
         </div>
+
         <div class="card" style="overflow-x: auto;">
           <table class="data-table">
             <thead>
@@ -312,9 +305,11 @@
           </table>
         </div>
       </div>
+
     </div>
   </div>
-<!-- REQUEST EDIT ACCESS MODAL (For Employees) -->
+
+  <!-- REQUEST EDIT ACCESS MODAL -->
   <div id="request-modal" class="modal-overlay" style="display: none;">
     <div class="modal-box">
       <h3>Request Edit Access</h3>
@@ -329,7 +324,6 @@
             <option value="company">Company Name</option>
           </select>
         </div>
-
         <div class="input-group">
           <label>Access Duration</label>
           <select id="request-duration" required>
@@ -340,12 +334,10 @@
             <option value="1440">24 Hours</option>
           </select>
         </div>
-
         <div class="input-group">
           <label>Reason for Editing</label>
           <input type="text" id="request-reason" placeholder="e.g., Client confirmed deal closure" required>
         </div>
-
         <div class="modal-actions">
           <button type="button" id="close-request-modal-btn" class="btn-secondary">Cancel</button>
           <button type="submit" class="btn-warning">Send Request</button>
@@ -353,7 +345,8 @@
       </form>
     </div>
   </div>
-<!-- EDIT CLIENT MODAL -->
+
+  <!-- EDIT CLIENT MODAL -->
   <div id="edit-modal" class="modal-overlay" style="display: none;">
     <div class="modal-box">
       <h3>Edit Client Details</h3>
@@ -389,6 +382,7 @@
 
   <!-- REAL-TIME NOTIFICATION TOAST -->
   <div id="toast-container" class="toast-container"></div>
+
   <script type="module" src="script.js"></script>
 </body>
 </html>
