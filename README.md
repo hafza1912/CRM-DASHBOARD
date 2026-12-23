@@ -292,9 +292,3 @@ Add your Vercel domain (`crm-dashboard-three-nu.vercel.app`, without `https://`)
 | 🚧 | **`detectionEngine.js` (MITRE ATT&CK)** | Automated detection for **Brute-Force Logins (T1110)** (5+ failures / 5m) and **Privilege Request Spikes (T1078)** (3+ requests / 10m). |
 | 🚧 | **Immutable Firestore Security Rules** | Append-only `audit_logs` (`allow update, delete: if false`) with server-time validation to prevent log tampering. |
 | 🚧 | **JSON-Lines (`.jsonl`) Export** | SIEM-native log export format for direct ingestion into **Splunk** or **Wazuh**. |
-
----
-
-## 📄 License
-
-This project is open-source and available under the [MIT License](LICENSE).
